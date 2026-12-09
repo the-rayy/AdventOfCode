@@ -11,6 +11,7 @@ members = [
     "aoc2023",
     "aoc2024",
     "aoc2025",
+    "aoc2026",
 ]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
