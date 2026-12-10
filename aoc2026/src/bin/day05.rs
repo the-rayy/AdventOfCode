@@ -34,13 +34,17 @@ fn part1(input: &str) -> u64 {
 fn part2(input: &str) -> u64 {
   let buttons: Vec<Button> = input.trim().split(" ").map(parse).collect();
   let mut possibilities: HashSet<u64> = HashSet::new();
+  let mut q: Vec<Screen> = vec![Screen::new()];
 
-  for p in (0..3).map(|_| buttons.iter()).multi_cartesian_product() {
-    let mut screen = Screen::new();
-    for pp in p {
-      let should_stop = screen.apply(pp);
-      possibilities.insert(screen.as_num());
-      if should_stop {break;}
+  while let Some(x) = q.pop() {
+    for b in &buttons {
+      let mut x = x.clone();
+      x.apply(b);
+      let state = x.as_num();
+      if state < 10000 && !possibilities.contains(&state) {
+        possibilities.insert(state);
+        q.push(x);
+      }
     }
   }
 
@@ -81,7 +85,7 @@ fn parse(x: &str) -> Button {
   Button::APPEND(x.parse::<u64>().unwrap())
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Screen(String);
 
 impl Screen {
@@ -94,7 +98,7 @@ impl Screen {
   fn is_empty(&self) -> bool {
     self.0 == "0"
   }
-  fn apply(&mut self, btn: &Button) -> bool {
+  fn apply(&mut self, btn: &Button) {
     match (self.is_empty(), btn) {
       (true, Button::APPEND(x)) => self.0 = x.to_string(),
       (false, Button::APPEND(x)) => self.0 += &x.to_string(),
@@ -110,6 +114,5 @@ impl Screen {
       }
     }
 
-    self.0.len() > 4 || self.is_empty()
   }
 }
