@@ -10,10 +10,10 @@ fn main() {
   println!("Part 1 time: {:.2?}", part1_start.elapsed());
   println!("Part 1 ans: {:?}", part1_ans);
 
-  // let part2_start = Instant::now();
-  // let part2_ans = part2(&input);
-  // println!("Part 2 time: {:.2?}", part2_start.elapsed());
-  // println!("Part 2 ans: {:?}", part2_ans);
+  let part2_start = Instant::now();
+  let part2_ans = part2(&input);
+  println!("Part 2 time: {:.2?}", part2_start.elapsed());
+  println!("Part 2 ans: {:?}", part2_ans);
 }
 
 fn part1(input: &str) -> u64 {
@@ -26,6 +26,22 @@ fn part1(input: &str) -> u64 {
       screen.apply(pp);
     }
     possibilities.insert(screen.as_num());
+  }
+
+  possibilities.iter().sum::<u64>()
+}
+
+fn part2(input: &str) -> u64 {
+  let buttons: Vec<Button> = input.trim().split(" ").map(parse).collect();
+  let mut possibilities: HashSet<u64> = HashSet::new();
+
+  for p in (0..3).map(|_| buttons.iter()).multi_cartesian_product() {
+    let mut screen = Screen::new();
+    for pp in p {
+      let should_stop = screen.apply(pp);
+      possibilities.insert(screen.as_num());
+      if should_stop {break;}
+    }
   }
 
   possibilities.iter().sum::<u64>()
@@ -78,7 +94,7 @@ impl Screen {
   fn is_empty(&self) -> bool {
     self.0 == "0"
   }
-  fn apply(&mut self, btn: &Button) {
+  fn apply(&mut self, btn: &Button) -> bool {
     match (self.is_empty(), btn) {
       (true, Button::APPEND(x)) => self.0 = x.to_string(),
       (false, Button::APPEND(x)) => self.0 += &x.to_string(),
@@ -93,5 +109,7 @@ impl Screen {
         }
       }
     }
+
+    self.0.len() > 4 || self.is_empty()
   }
 }
