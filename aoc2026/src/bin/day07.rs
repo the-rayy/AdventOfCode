@@ -17,19 +17,56 @@ fn main() {
 }
 
 fn part1(input: &str) -> (i64, i64) {
-  let instr = input
-    .lines()
-    .map(|line| {
-      let mut s = line.split(" is ");
-      (
-        s.next().unwrap().to_string(),
-        Location::from_string(s.next().unwrap()),
-      )
-    })
-    .collect::<HashMap<String, Location>>();
+  let mut known: HashMap<String, Point> = HashMap::new();
+  let mut relatives: Vec<Relative> = Vec::new();
+  let mut betweens: Vec<Between> = Vec::new();
 
-  let mut solver = Instructions(instr);
-  solver.find("SHOVEL")
+  for line in input.lines() {
+    if line.contains("is at") {
+      let (k, v) = parse_known(line);
+      known.insert(k, v);
+    }
+    if line.contains("from") {
+      let rel = parse_relative(line);
+      relatives.push(rel);
+    }
+    if line.contains("between") {
+      let bet = parse_between(line);
+      betweens.push(bet);
+    }
+  }
+
+  let target = "SHOVEL";
+  while !known.contains_key(target) {
+    let mut relatives_todelete = vec![];
+    for (i, (start, point, end)) in relatives.iter().enumerate() {
+      if known.contains_key(start) && !known.contains_key(end) {
+        let start = known.get(start).unwrap();
+        let end_pos = (start.0 - point.0, start.1 - point.1);
+        known.insert(end.clone(), end_pos);
+        relatives_todelete.push(i);
+      }
+      if !known.contains_key(start) && known.contains_key(end) {
+        let end = known.get(end).unwrap();
+        let start_pos = (end.0 + point.0, end.1 + point.1);
+        known.insert(start.clone(), start_pos);
+        relatives_todelete.push(i);
+      }
+    }
+
+    let mut betweens_todelete = vec![];
+    for (i, (start, mid, end)) in betweens.iter().enumerate() {
+      if known.contains_key(start) && !known.contains_key(mid) && known.contains_key(end) {
+        let start = known.get(start).unwrap();
+        let end = known.get(end).unwrap();
+        let mid_pos = ((start.0 + end.0)/2, (start.1 + end.1)/2);
+        known.insert(mid.clone(), mid_pos);
+        betweens_todelete.push(i);
+      }
+    }
+  }
+
+  known.get(target).unwrap().clone()
 }
 
 #[derive(Clone)]
@@ -37,6 +74,42 @@ enum Location {
   ABSOLUTE(i64, i64),
   RELATIVE(i64, i64, String),
   BETWEEN(String, String),
+}
+
+type Point = (i64, i64);
+type Relative = (String, Point, String);
+type Between = (String, String, String);
+
+fn parse_known(input: &str) -> (String, Point) {
+  let input = input.replace(" is at ", ",");
+  let mut input = input.split(",");
+  let id = input.next().unwrap().to_string();
+  let p = (
+    input.next().unwrap().parse().unwrap(),
+    input.next().unwrap().parse().unwrap(),
+  );
+  (id, p)
+}
+
+fn parse_relative(input: &str) -> Relative {
+  let input = input.replace(" is ", ",").replace(" from ", ",");
+  let mut input = input.split(",");
+  let start = input.next().unwrap().to_string();
+  let p = (
+    input.next().unwrap().parse().unwrap(),
+    input.next().unwrap().parse().unwrap(),
+  );
+  let end = input.next().unwrap().to_string();
+  (start, p, end)
+}
+
+fn parse_between(input: &str) -> Between {
+  let input = input.replace(" is between ", ",").replace(" and ", ",");
+  let mut input = input.split(",");
+  let mid = input.next().unwrap().to_string();
+  let start = input.next().unwrap().to_string();
+  let end = input.next().unwrap().to_string();
+  (start, mid, end)
 }
 
 impl Location {
