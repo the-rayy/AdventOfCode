@@ -1,7 +1,5 @@
 use std::{fs, time::Instant};
 
-use itertools::Itertools;
-
 fn main() {
   let input = fs::read_to_string("data/day08.txt").expect("Unable to load input file");
 
@@ -25,7 +23,7 @@ fn part1(input: &str) -> String {
     .strip_prefix("Password start: ")
     .unwrap()
     .parse::<usize>()
-    .unwrap();
+    .unwrap() - 1;
   let password_length = input
     .next()
     .unwrap()
@@ -34,15 +32,25 @@ fn part1(input: &str) -> String {
     .parse::<usize>()
     .unwrap();
 
-    let mut password = seed.to_string();
-    let mut step = 0;
+  let c = find_char(seed, password_start);
+  c.to_string();
 
-    while password.len() < password_start + password_length {
-      let tail = &password.chars().skip(step).take(step+1).collect::<String>();
-      let tail = tail.chars().rev().collect::<String>();
-      password.push_str(&tail);
-      step += 1;
-    }
+  (password_start..password_start+password_length).map(|i| find_char(seed, i)).collect::<String>()
+}
 
-    password[password_start-1..password_start+password_length-1].to_string()
+fn find_char(seed: &str, p: usize) -> char {
+  if p < seed.len() { return seed.chars().nth(p).unwrap() }
+
+  //n - bucket number
+  let n = (8 * (p - seed.len()) + 1) as f64;
+  let n = (n.sqrt() - 1.0) / 2.0;
+  let n = n.floor() as usize;
+
+  //k - position inside target bucket
+  let k = p - seed.len() - (n*(n+1))/2;
+
+  //t - position from which p was copied
+  let t = 2*n - k;
+
+  find_char(seed, t)
 }
