@@ -1,8 +1,5 @@
 use std::{
-  collections::{HashMap, HashSet, VecDeque},
-  fs,
-  ops::Add,
-  time::Instant,
+  cmp::Reverse, collections::{BinaryHeap, HashMap, HashSet, VecDeque}, fs, ops::Add, time::Instant,
 };
 
 use itertools::Itertools;
@@ -15,10 +12,10 @@ fn main() {
   println!("Part 1 time: {:.2?}", part1_start.elapsed());
   println!("Part 1 ans: {:?}", part1_ans);
 
-  // let part2_start = Instant::now();
-  // let part2_ans = part2(&input);
-  // println!("Part 2 time: {:.2?}", part2_start.elapsed());
-  // println!("Part 2 ans: {:?}", part2_ans);
+  let part2_start = Instant::now();
+  let part2_ans = part2(&input);
+  println!("Part 2 time: {:.2?}", part2_start.elapsed());
+  println!("Part 2 ans: {:?}", part2_ans);
 }
 
 fn part1(input: &str) -> u64 {
@@ -42,7 +39,28 @@ fn part1(input: &str) -> u64 {
     .product::<u64>() as u64
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+fn part2(input: &str) -> u64 {
+  input
+    .split("\n\n")
+    .map(|area| {
+      let area = area
+        .lines()
+        .enumerate()
+        .map(|(y, line)| {
+          line
+            .chars()
+            .enumerate()
+            .map(|(x, c)| (Point(x as i64, y as i64), c))
+            .collect::<Vec<(Point, char)>>()
+        })
+        .flatten()
+        .collect::<HashMap<Point, char>>();
+      score_broadcast(&area)
+    })
+    .product::<u64>() as u64
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Ord, PartialOrd)]
 struct Point(i64, i64);
 const UP: Point = Point(0, -1);
 const DOWN: Point = Point(0, 1);
@@ -61,6 +79,7 @@ impl Add for Point {
 const PATH: char = '.';
 const ROBOT: char = '@';
 const SHELTER: char = 'S';
+const CRYSTAL: char = '#';
 
 fn score(area: &HashMap<Point, char>) -> u64 {
   area
@@ -89,4 +108,50 @@ fn astar(area: &HashMap<Point, char>, start: Point) -> u64 {
     }
   }
   unreachable!();
+}
+
+fn score_broadcast(area: &HashMap<Point, char>) -> u64 {
+  let robots: Vec<Point> = area.iter().filter(|(_, c)| **c == ROBOT).map(|(p, _)| p).cloned().collect();
+  astar_broadcast(area, robots)
+}
+
+fn astar_broadcast(area: &HashMap<Point, char>, start: Vec<Point>) -> u64 {
+  let mut dist_est_cache: HashMap<Point, u64> = HashMap::new();
+  let mut dist_est = |p: &Vec<Point>| {
+    p.iter().map(|pp| {
+      match dist_est_cache.get(pp) {
+        Some(d) => *d,
+        None => {
+          let d = astar(area, *pp);
+          dist_est_cache.insert(*pp, d);
+          d
+        }
+      }
+    }).max().unwrap()
+  };
+
+  let mut q = BinaryHeap::new();
+  let mut seen = HashSet::new();
+  q.push(Reverse((dist_est(&start), 0, start))); 
+
+  while let Some(Reverse((_, dist, robots))) = q.pop() {
+    if seen.contains(&robots) {continue}
+    let tiles: Vec<char> = robots.iter().map(|p| area.get(p).unwrap().clone()).collect();
+    if tiles.iter().all(|c| *c == SHELTER) { return dist; }
+    for dir in DIRS {
+      if let Some(new_robots) = move_robots(area, &robots, dir) { q.push(Reverse((dist_est(&new_robots) + dist + 1, dist+1, new_robots))) };
+      
+    }
+    seen.insert(robots);
+  }
+  unreachable!();
+}
+
+fn move_robots(area: &HashMap<Point, char>, robots: &[Point], dir: Point) -> Option<Vec<Point>> {
+  let new_robots = robots.iter().map(|r| {
+    let new_pos = *r + dir;
+    if *area.get(&new_pos).unwrap() == CRYSTAL { *r } else { new_pos }
+  }).collect();
+
+  if robots.iter().zip(&new_robots).any(|(r1, r2)| r1 != r2) { Some(new_robots) } else { None }
 }
