@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fs, ops::Add, time::Instant};
+use std::{fs, ops::Add, time::Instant};
 
 fn main() {
   let input = fs::read_to_string("data/day09.txt").expect("Unable to load input file");
@@ -8,16 +8,23 @@ fn main() {
   println!("Part 1 time: {:.2?}", part1_start.elapsed());
   println!("Part 1 ans: {:?}", part1_ans);
 
-  // let part2_start = Instant::now();
-  // let part2_ans = part2(&input);
-  // println!("Part 2 time: {:.2?}", part2_start.elapsed());
-  // println!("Part 2 ans: {:?}", part2_ans);
+  let part2_start = Instant::now();
+  let part2_ans = part2(&input);
+  println!("Part 2 time: {:.2?}", part2_start.elapsed());
+  println!("Part 2 ans: {:?}", part2_ans);
 }
 
 fn part1(input: &str) -> u64 {
-  let mut grid = Grid::new(input);
-  while grid.repair() {}
-  grid.score() as u64
+  let mut grid = Grid::new(input).expect("bad input");
+  assert!(grid.propagate(), "contradiction");
+  grid.score()
+}
+
+fn part2(input: &str) -> u64 {
+  Grid::new(input)
+    .and_then(Grid::solve)
+    .expect("no solution")
+    .score()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,99 +71,195 @@ fn is_open(t: Trace, dir: Point) -> Option<bool> {
   }
 }
 
+const DIRS: [Point; 4] = [UP, DOWN, LEFT, RIGHT];
+const ALL: [Trace; 6] = [
+  VERTICAL, HORIZONTAL, DOWN_RIGHT, DOWN_LEFT, UP_RIGHT, UP_LEFT,
+];
+
+#[derive(Clone)]
 struct Grid {
-  grid: HashMap<Point, Trace>,
+  tiles: Vec<Trace>,
+  width: i64,
+  edges: Vec<Option<bool>>,
+  parent: Vec<usize>,
+  size: Vec<usize>,
+  total: usize,
+  queue: Vec<usize>,
 }
 
 impl Grid {
-  fn new(input: &str) -> Self {
-    let grid = input
-      .lines()
-      .enumerate()
-      .map(|(y, line)| {
-        line
-          .chars()
-          .enumerate()
-          .map(move |(x, c)| (Point(x as i64, y as i64), c))
-      })
-      .flatten()
-      .collect();
-    Self { grid }
-  }
-
-  fn get(&self, p: Point) -> Trace {
-    *self.grid.get(&p).unwrap_or(&OBSTRUCTION)
-  }
-
-  fn repair(&mut self) -> bool {
-    let damaged: Vec<Point> = self
-      .grid
-      .iter()
-      .filter(|(_, t)| **t == DAMAGED)
-      .map(|(p, _)| *p)
-      .collect();
-
-    let mut changed = false;
-
-    for p in damaged {
-      let top = self.get(p + UP);
-      let top = is_open(top, DOWN);
-      let bottom = self.get(p + DOWN);
-      let bottom = is_open(bottom, UP);
-      let left = self.get(p + LEFT);
-      let left = is_open(left, RIGHT);
-      let right = self.get(p + RIGHT);
-      let right = is_open(right, LEFT);
-
-      let new_trace = if vec![top, bottom, left, right]
-        .iter()
-        .filter(|x| **x == Some(false))
-        .count()
-        == 2
-      {
-        match (top, bottom, left, right) {
-          (_, _, Some(false), Some(false)) => Some(VERTICAL),
-          (Some(false), Some(false), _, _) => Some(HORIZONTAL),
-          (_, Some(false), _, Some(false)) => Some(UP_LEFT),
-          (_, Some(false), Some(false), _) => Some(UP_RIGHT),
-          (Some(false), _, _, Some(false)) => Some(DOWN_LEFT),
-          (Some(false), _, Some(false), _) => Some(DOWN_RIGHT),
-          _ => None,
+  /// None if the given traces contradict each other
+  fn new(input: &str) -> Option<Self> {
+    let width = input.lines().next()?.len() as i64;
+    let tiles: Vec<Trace> = input.lines().flat_map(|l| l.chars()).collect();
+    let n = tiles.len();
+    let mut grid = Grid {
+      total: tiles.iter().filter(|&&t| t != OBSTRUCTION).count(),
+      edges: vec![None; 2 * n],
+      parent: (0..n).collect(),
+      size: vec![1; n],
+      queue: (0..n).collect(),
+      tiles,
+      width,
+    };
+    for i in 0..n {
+      for d in DIRS {
+        // obstructions and given traces fix their edges
+        if let Some(open) = is_open(grid.tiles[i], d) {
+          if !grid.set(i, d, open) {
+            return None;
+          }
         }
-      } else if vec![top, bottom, left, right]
-        .iter()
-        .filter(|x| **x == Some(true))
-        .count()
-        == 2
-      {
-        match (top, bottom, left, right) {
-          (Some(true), Some(true), _, _) => Some(VERTICAL),
-          (_, _, Some(true), Some(true)) => Some(HORIZONTAL),
-          (Some(true), _, Some(true), _) => Some(UP_LEFT),
-          (Some(true), _, _, Some(true)) => Some(UP_RIGHT),
-          (_, Some(true), Some(true), _) => Some(DOWN_LEFT),
-          (_, Some(true), _, Some(true)) => Some(DOWN_RIGHT),
-          _ => None,
-        }
-      } else {
-        None
-      };
-
-      if let Some(t) = new_trace {
-        self.grid.insert(p, t);
-        changed = true;
       }
     }
-
-    changed
+    Some(grid)
   }
 
-  fn score(&self) -> usize {
-    self
-      .grid
-      .iter()
-      .map(|(p, t)| print_time(*t) * (1 + p.1 as usize + 1000 * p.0 as usize))
-      .sum::<usize>()
+  fn neighbour(&self, i: usize, d: Point) -> Option<usize> {
+    let p = Point(i as i64 % self.width, i as i64 / self.width) + d;
+    let j = p.1 * self.width + p.0;
+    let inside = p.0 >= 0 && p.0 < self.width && j >= 0 && j < self.tiles.len() as i64;
+    inside.then_some(j as usize)
+  }
+
+  fn edge_id(&self, i: usize, d: Point) -> Option<usize> {
+    let j = self.neighbour(i, d)?;
+    Some(match d {
+      RIGHT => 2 * i,
+      DOWN => 2 * i + 1,
+      LEFT => 2 * j,
+      _ => 2 * j + 1,
+    })
+  }
+
+  fn edge(&self, i: usize, d: Point) -> Option<bool> {
+    self.edge_id(i, d).map_or(Some(false), |e| self.edges[e])
+  }
+
+  fn find(&mut self, mut i: usize) -> usize {
+    while self.parent[i] != i {
+      self.parent[i] = self.parent[self.parent[i]];
+      i = self.parent[i];
+    }
+    i
+  }
+
+  fn set(&mut self, i: usize, d: Point, on: bool) -> bool {
+    let Some(e) = self.edge_id(i, d) else {
+      return !on;
+    };
+    if let Some(old) = self.edges[e] {
+      return old == on;
+    }
+    self.edges[e] = Some(on);
+    let j = self.neighbour(i, d).unwrap();
+    self.queue.push(i);
+    self.queue.push(j);
+    if on {
+      let (a, b) = (self.find(i), self.find(j));
+      if a == b {
+        return self.size[a] == self.total; // only the final loop may close
+      }
+      self.parent[a] = b;
+      self.size[b] += self.size[a];
+    }
+    true
+  }
+
+  fn propagate(&mut self) -> bool {
+    while let Some(i) = self.queue.pop() {
+      if self.tiles[i] == OBSTRUCTION {
+        continue;
+      }
+      let sides = DIRS.map(|d| self.edge(i, d));
+      let on = sides.iter().filter(|&&s| s == Some(true)).count();
+      let off = sides.iter().filter(|&&s| s == Some(false)).count();
+      if on > 2 || off > 2 {
+        return false;
+      }
+      if on == 2 || off == 2 {
+        for (d, side) in DIRS.into_iter().zip(sides) {
+          if side.is_none() && !self.set(i, d, off == 2) {
+            return false;
+          }
+        }
+      }
+    }
+    true
+  }
+
+  fn deduce_loop(&mut self) -> bool {
+    loop {
+      if !self.propagate() {
+        return false;
+      }
+      let mut changed = false;
+      for i in 0..self.tiles.len() {
+        for d in [RIGHT, DOWN] {
+          let Some(j) = self.neighbour(i, d) else {
+            continue;
+          };
+          if self.edge(i, d).is_some() {
+            continue;
+          }
+          let (a, b) = (self.find(i), self.find(j));
+          if a == b && self.size[a] < self.total {
+            if !self.set(i, d, false) {
+              return false;
+            }
+            changed = true;
+          }
+        }
+      }
+      if !changed {
+        return true;
+      }
+    }
+  }
+
+  fn solve(mut self) -> Option<Grid> {
+    if !self.deduce_loop() {
+      return None;
+    }
+    let unknown = (0..self.tiles.len())
+      .flat_map(|i| [(i, RIGHT), (i, DOWN)])
+      .find(|&(i, d)| self.edge(i, d).is_none());
+
+    match unknown {
+      None => {
+        let root = self.find(self.tiles.iter().position(|&t| t != OBSTRUCTION)?);
+        (self.size[root] == self.total).then_some(self)
+      }
+      Some((i, d)) => [true, false].into_iter().find_map(|on| {
+        let mut universe = self.clone();
+        if universe.set(i, d, on) {
+          universe.solve()
+        } else {
+          None
+        }
+      }),
+    }
+  }
+
+  fn score(&self) -> u64 {
+    let mut sum = 0;
+    for (i, &t) in self.tiles.iter().enumerate() {
+      if t == OBSTRUCTION {
+        continue;
+      }
+      let sides = DIRS.map(|d| self.edge(i, d));
+      let shape = ALL.into_iter().find(|&s| {
+        DIRS
+          .into_iter()
+          .zip(sides)
+          .all(|(d, side)| is_open(s, d) == side)
+      });
+      if let Some(s) = shape {
+        let factor = 1 + i as i64 / self.width + 1000 * (i as i64 % self.width);
+        sum += print_time(s) as u64 * factor as u64;
+      }
+    }
+    sum
   }
 }
 
